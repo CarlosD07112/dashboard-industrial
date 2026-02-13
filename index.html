@@ -1,0 +1,309 @@
+ <!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Carlim Soluções - Dashboard Industrial</title>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+
+<style>
+body{
+    margin:0;
+    font-family: 'Segoe UI', sans-serif;
+    background:#f4f7fc;
+    color:#1f2937;
+}
+
+/* HEADER */
+header{
+    background:white;
+    padding:25px 50px;
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    box-shadow:0 4px 15px rgba(0,0,0,0.05);
+}
+
+header h1{
+    margin:0;
+    font-weight:700;
+    color:#2563eb;
+    animation: fadeDown 0.8s ease;
+}
+
+.upload{
+    background:linear-gradient(45deg,#2563eb,#06b6d4);
+    border:none;
+    color:white;
+    padding:12px 22px;
+    border-radius:30px;
+    cursor:pointer;
+    font-weight:600;
+    transition:0.3s;
+}
+
+.upload:hover{
+    transform:scale(1.05);
+    box-shadow:0 5px 15px rgba(0,0,0,0.15);
+}
+
+/* CONTAINER */
+.container{
+    padding:50px 80px;
+}
+
+/* KPIs */
+.kpis{
+    display:grid;
+    grid-template-columns:repeat(auto-fit,minmax(220px,1fr));
+    gap:30px;
+    margin-bottom:60px;
+}
+
+.kpi{
+    padding:25px;
+    border-radius:20px;
+    color:white;
+    font-weight:600;
+    box-shadow:0 8px 25px rgba(0,0,0,0.05);
+    transition:0.3s;
+    animation: fadeUp 0.8s ease;
+}
+
+.kpi:hover{
+    transform:translateY(-6px);
+}
+
+.kpi h3{
+    margin:0;
+    font-size:15px;
+    opacity:0.9;
+}
+
+.kpi p{
+    font-size:30px;
+    margin-top:12px;
+}
+
+/* CHARTS */
+.charts{
+    display:grid;
+    grid-template-columns:1fr 1fr;
+    gap:50px;
+    margin-bottom:70px;
+}
+
+canvas{
+    background:white;
+    padding:15px;
+    border-radius:20px;
+    box-shadow:0 8px 25px rgba(0,0,0,0.05);
+    max-height:320px;
+    animation: fadeUp 1s ease;
+}
+
+/* TABLE */
+h2{
+    margin-bottom:20px;
+    animation: fadeUp 1.2s ease;
+}
+
+table{
+    width:100%;
+    border-collapse:collapse;
+    background:white;
+    border-radius:20px;
+    overflow:hidden;
+    box-shadow:0 8px 25px rgba(0,0,0,0.05);
+    animation: fadeUp 1.4s ease;
+}
+
+th, td{
+    padding:14px;
+    text-align:center;
+}
+
+th{
+    background:#2563eb;
+    color:white;
+}
+
+tr:nth-child(even){
+    background:#f1f5f9;
+}
+
+/* ANIMAÇÕES */
+@keyframes fadeUp{
+    from{opacity:0; transform:translateY(20px);}
+    to{opacity:1; transform:translateY(0);}
+}
+
+@keyframes fadeDown{
+    from{opacity:0; transform:translateY(-20px);}
+    to{opacity:1; transform:translateY(0);}
+}
+</style>
+</head>
+<body>
+
+<header>
+    <h1>Carlim Soluções</h1>
+    <input type="file" id="upload" class="upload" accept=".xlsx,.csv">
+</header>
+
+<div class="container">
+
+<div class="kpis">
+    <div class="kpi" style="background:#3b82f6">
+        <h3>Produção Total</h3>
+        <p id="total">0</p>
+    </div>
+
+    <div class="kpi" style="background:#10b981">
+        <h3>Qualidade (%)</h3>
+        <p id="qualidade">0%</p>
+    </div>
+
+    <div class="kpi" style="background:#f59e0b">
+        <h3>Retrabalho</h3>
+        <p id="retrabalho">0</p>
+    </div>
+
+    <div class="kpi" style="background:#ef4444">
+        <h3>Tempo Perdido (min)</h3>
+        <p id="tempoPerdido">0</p>
+    </div>
+</div>
+
+<div class="charts">
+    <canvas id="prodTempo"></canvas>
+    <canvas id="qualTempo"></canvas>
+</div>
+
+<div class="charts">
+    <canvas id="topProdutos"></canvas>
+    <canvas id="operadores"></canvas>
+</div>
+
+<h2>Resumo Agregado</h2>
+<table id="resumoTabela">
+<thead>
+<tr>
+<th>Produto</th>
+<th>Operador</th>
+<th>Produção</th>
+<th>Boa</th>
+<th>Qualidade %</th>
+</tr>
+</thead>
+<tbody></tbody>
+</table>
+
+</div>
+
+<script>
+let charts=[];
+
+document.getElementById("upload").addEventListener("change", function(e){
+    const file=e.target.files[0];
+    const reader=new FileReader();
+
+    if(file.name.endsWith(".csv")){
+        reader.readAsText(file);
+        reader.onload=e=>{
+            const wb=XLSX.read(e.target.result,{type:"string"});
+            processar(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]));
+        }
+    } else {
+        reader.readAsBinaryString(file);
+        reader.onload=e=>{
+            const wb=XLSX.read(e.target.result,{type:"binary"});
+            processar(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]));
+        }
+    }
+});
+
+function processar(data){
+    charts.forEach(c=>c.destroy());
+    charts=[];
+
+    let total=0, boa=0, retrabalho=0, tempoPerdido=0;
+    let tempoMap={}, qualidadeMap={}, produtoMap={}, operadorMap={}, resumo=[];
+
+    data.forEach(row=>{
+        let t=+row["Qtde_Total"]||0;
+        let b=+row["Qtde_Boa"]||0;
+        let r=+row["Retrabalho"]||0;
+        let p=row["Produto"];
+        let o=row["Operador"];
+        let d=row["Data"];
+        let parada=+row["Tempo_Parada"]||0;
+
+        total+=t; boa+=b; retrabalho+=r; tempoPerdido+=parada;
+
+        tempoMap[d]=(tempoMap[d]||0)+b;
+        qualidadeMap[d]=(qualidadeMap[d]||{boa:0,total:0});
+        qualidadeMap[d].boa+=b;
+        qualidadeMap[d].total+=t;
+
+        produtoMap[p]=(produtoMap[p]||0)+b;
+        operadorMap[o]=(operadorMap[o]||0)+b;
+
+        resumo.push({p,o,t,b});
+    });
+
+    document.getElementById("total").innerText=total;
+    document.getElementById("qualidade").innerText=((boa/total)*100).toFixed(2)+"%";
+    document.getElementById("retrabalho").innerText=retrabalho;
+    document.getElementById("tempoPerdido").innerText=tempoPerdido;
+
+    criarLinha("prodTempo","Produção ao longo do tempo",tempoMap);
+    let qualData={};
+    Object.keys(qualidadeMap).forEach(d=>{
+        qualData[d]=((qualidadeMap[d].boa/qualidadeMap[d].total)*100).toFixed(2);
+    });
+    criarLinha("qualTempo","Qualidade ao longo do tempo",qualData);
+    criarBarra("topProdutos","Top Produtos",produtoMap);
+    criarBarra("operadores","Desempenho por Operador",operadorMap);
+    criarTabela(resumo);
+}
+
+function criarLinha(id,titulo,dados){
+    charts.push(new Chart(document.getElementById(id),{
+        type:"line",
+        data:{labels:Object.keys(dados),
+        datasets:[{label:titulo,data:Object.values(dados),
+        borderColor:"#2563eb",tension:0.4}]},
+        options:{responsive:true,animation:{duration:1200}}
+    }));
+}
+
+function criarBarra(id,titulo,dados){
+    charts.push(new Chart(document.getElementById(id),{
+        type:"bar",
+        data:{labels:Object.keys(dados),
+        datasets:[{label:titulo,data:Object.values(dados),
+        backgroundColor:"#3b82f6"}]},
+        options:{responsive:true,animation:{duration:1200}}
+    }));
+}
+
+function criarTabela(resumo){
+    let tbody=document.querySelector("#resumoTabela tbody");
+    tbody.innerHTML="";
+    resumo.forEach(r=>{
+        let q=((r.b/r.t)*100).toFixed(1);
+        tbody.innerHTML+=`<tr>
+        <td>${r.p}</td>
+        <td>${r.o}</td>
+        <td>${r.t}</td>
+        <td>${r.b}</td>
+        <td>${q}%</td></tr>`;
+    });
+}
+</script>
+
+</body>
+</html>
